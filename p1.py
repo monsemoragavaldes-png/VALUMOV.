@@ -1317,10 +1317,6 @@ if mode == MODE_AUTO:
 # Cada video puede corresponder a un movimiento diferente.
 # ======================================================================
 else:
-    st.write(
-        "Sube uno o varios videos. Para cada archivo selecciona qué movimiento se está evaluando, "
-        "el lado corporal y, si lo necesitas, recorta el intervalo que contiene el movimiento."
-    )
 
     uploaded_files = st.file_uploader(
         "Sube los videos de la evaluación",
