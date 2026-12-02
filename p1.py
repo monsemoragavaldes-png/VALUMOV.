@@ -1157,7 +1157,7 @@ def store_batch_results(results, video_paths):
 # ======================================================================
 if mode == MODE_AUTO:
     uploaded_file = st.file_uploader(
-        "Sube video de prueba (sin datos identificables)",
+        "Cargar video de evaluación",
         type=["mp4", "mov", "avi"],
         key="auto_video_uploader",
     )
