@@ -964,6 +964,29 @@ def build_pdf_report(sessions):
     return bytes(out)
 
 
+def patient_group_key(session):
+    """Agrupa sesiones por RUN/código o, en su ausencia, por nombre normalizado."""
+    run = str(session.get("run", "")).strip()
+    if run and run != "-":
+        normalized_run = "".join(ch for ch in run.casefold() if ch.isalnum())
+        if normalized_run:
+            return f"run:{normalized_run}"
+    name = " ".join(str(session.get("patient", "")).strip().casefold().split())
+    if name and name != "sin nombre":
+        return f"name:{name}"
+    # Los registros anónimos no se mezclan entre sí.
+    return f"anonymous:{session.get('internal_session_id', id(session))}"
+
+
+def group_patient_sessions(sessions):
+    """Conserva cada evaluación únicamente en el historial de su paciente."""
+    groups = {}
+    for session in sessions:
+        key = patient_group_key(session)
+        groups.setdefault(key, []).append(session)
+    return groups
+
+
 def sessions_to_dataframe(sessions):
     """Organiza el historial temporal de evaluaciones."""
     rows = []
@@ -1548,6 +1571,7 @@ if st.session_state.results:
             for r in results
         ]
         st.session_state.sessions.append({
+            "internal_session_id": len(st.session_state.sessions) + 1,
             "patient": patient_name.strip() or "Sin nombre",
             "run": patient_run.strip() or "-",
             "date": str(test_date),
@@ -1557,21 +1581,60 @@ if st.session_state.results:
             "results": saved_results,
             "chart_png": chart_png,
         })
+        st.session_state.pop("valumov_pdf_bytes", None)
+        st.session_state.pop("valumov_pdf_for_patient", None)
         st.success("Evaluación guardada temporalmente en esta sesión.")
 
 if st.session_state.sessions:
-    st.subheader("Historial de sesiones")
-    sessions_df = sessions_to_dataframe(st.session_state.sessions)
-    st.dataframe(sessions_df, use_container_width=True)
+    st.subheader("Historial de sesiones por paciente")
+    groups = group_patient_sessions(st.session_state.sessions)
+    group_keys = list(groups.keys())
 
+    def label_for_patient(key):
+        sessions = groups[key]
+        last = sessions[-1]
+        name = last.get("patient", "Sin nombre")
+        run = last.get("run", "-")
+        identifier = f" · RUN/código: {run}" if run and run != "-" else ""
+        return f"{name}{identifier} · {len(sessions)} sesión(es)"
+
+    selected_patient = st.selectbox(
+        "Selecciona el paciente para consultar y descargar su informe",
+        options=group_keys,
+        format_func=label_for_patient,
+        key="selected_valumov_patient",
+    )
+    patient_sessions = groups[selected_patient]
+    patient_df = sessions_to_dataframe(patient_sessions)
+    st.dataframe(patient_df, use_container_width=True, hide_index=True)
+    st.caption(
+        f"Se incluirán únicamente las {len(patient_sessions)} evaluación(es) "
+        "del paciente seleccionado."
+    )
+
+    # El PDF se construye SOLO con las sesiones del paciente seleccionado.
     col_pdf, col_xlsx = st.columns(2)
     with col_pdf:
-        if st.button("Generar informe (PDF)"):
-            pdf_bytes = build_pdf_report(st.session_state.sessions)
-            safe_filename = "valumov_evaluacion"
-            st.download_button("Descargar informe (PDF)", data=pdf_bytes, file_name=f"informe_{safe_filename}.pdf", mime="application/pdf")
+        if st.button("Generar informe del paciente (PDF)"):
+            st.session_state.valumov_pdf_bytes = build_pdf_report(patient_sessions)
+            st.session_state.valumov_pdf_for_patient = selected_patient
+        if (st.session_state.get("valumov_pdf_for_patient") == selected_patient
+                and st.session_state.get("valumov_pdf_bytes")):
+            st.download_button(
+                "Descargar informe del paciente (PDF)",
+                data=st.session_state.valumov_pdf_bytes,
+                file_name=f"valumov_paciente_{group_keys.index(selected_patient) + 1}.pdf",
+                mime="application/pdf",
+                key="download_valumov_patient_pdf",
+            )
     with col_xlsx:
         excel_buffer = io.BytesIO()
         with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
-            sessions_df.to_excel(writer, index=False, sheet_name="Pruebas")
-        st.download_button("Descargar historial (Excel)", data=excel_buffer.getvalue(), file_name="historial_pruebas.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            patient_df.to_excel(writer, index=False, sheet_name="Evaluaciones")
+        st.download_button(
+            "Descargar historial del paciente (Excel)",
+            data=excel_buffer.getvalue(),
+            file_name=f"valumov_paciente_{group_keys.index(selected_patient) + 1}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="download_valumov_patient_excel",
+        )
