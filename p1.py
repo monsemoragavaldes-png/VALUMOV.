@@ -1009,9 +1009,12 @@ with st.expander("Privacidad y protección de datos"):
     )
 st.button("🗑️ Eliminar datos de esta sesión", on_click=_clear_session_data, key="valumov_clear")
 allowed_demo = st.checkbox(
-    "Confirmo que utilizaré material de demostración sin datos personales "
-    "sensibles ni registros identificables de pacientes.",
+    "He leído las recomendaciones de privacidad y me comprometo a utilizar VALUMOV de forma responsable.",
     key="valumov_demo_ack",
+)
+st.caption(
+    "En esta versión pública utiliza solamente videos de demostración no identificables; "
+    "no ingreses información clínica sensible de pacientes."
 )
 if not allowed_demo:
     st.info("Confirma las condiciones de uso para continuar con la evaluación.")
