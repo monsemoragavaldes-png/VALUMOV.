@@ -1012,10 +1012,6 @@ allowed_demo = st.checkbox(
     "He leído las recomendaciones de privacidad y me comprometo a utilizar VALUMOV de forma responsable.",
     key="valumov_demo_ack",
 )
-st.caption(
-    "En esta versión pública utiliza solamente videos de demostración no identificables; "
-    "no ingreses información clínica sensible de pacientes."
-)
 if not allowed_demo:
     st.info("Confirma las condiciones de uso para continuar con la evaluación.")
     st.stop()
