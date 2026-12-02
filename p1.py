@@ -902,7 +902,7 @@ def build_pdf_report(sessions):
 
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(90, 100, 105)
-    pdf.multi_cell(0, 6, pdf_safe(f"Prueba: {last['patient']} | RUN demo: {last.get('run', '-')} | Generado: {date.today().isoformat()}"))
+    pdf.multi_cell(0, 6, pdf_safe(f"Paciente: {last['patient']} | RUN: {last.get('run', '-')} | Generado: {date.today().isoformat()}"))
     pdf.ln(4)
 
     widths = [70, 25, 30, 35, 30]
@@ -948,13 +948,12 @@ def build_pdf_report(sessions):
             pdf.ln()
         pdf.ln(4)
 
-        # Campos restaurados: solo valores ficticios en el prototipo público.
         pdf.set_font("Helvetica", "B", 9)
-        pdf.cell(0, 6, "Impresion diagnostica (demo):", ln=True)
+        pdf.cell(0, 6, "Impresion diagnostica:", ln=True)
         pdf.set_font("Helvetica", "", 9)
         pdf.multi_cell(0, 5, pdf_safe(s.get("diagnostico", "") or "No aplica"))
         pdf.set_font("Helvetica", "B", 9)
-        pdf.cell(0, 6, "Observaciones (demo):", ln=True)
+        pdf.cell(0, 6, "Observaciones clinicas:", ln=True)
         pdf.set_font("Helvetica", "", 9)
         pdf.multi_cell(0, 5, pdf_safe(s.get("observaciones", "")))
         pdf.ln(6)
@@ -966,12 +965,12 @@ def build_pdf_report(sessions):
 
 
 def sessions_to_dataframe(sessions):
-    """Historial de pruebas sin identificadores personales reales."""
+    """Organiza el historial temporal de evaluaciones."""
     rows = []
     for s in sessions:
         for r in s["results"]:
             rows.append({
-                "Nombre o código de prueba": s["patient"],
+                "Paciente": s["patient"],
                 "RUN": s.get("run", "-"),
                 "Fecha": s["date"],
                 "Evaluado por": s.get("evaluador", "-"),
@@ -1527,39 +1526,21 @@ if st.session_state.results:
             st.warning(f"{r['title']} ({r['side']}): no se detectó movimiento en esa dirección.")
 
     st.header("5. Registro de sesión y Observaciones")
-    st.caption(
-        "Completa los datos de la evaluación para incorporarlos al historial y a los informes. "
-        "En esta versión pública, utiliza solamente información ficticia o de demostración."
-    )
-
-    if "valumov_test_code" not in st.session_state:
-        import secrets
-        st.session_state.valumov_test_code = "DEMO-" + secrets.token_hex(4).upper()
-    test_code = st.session_state.valumov_test_code
-
     p1, p2, p3 = st.columns(3)
-    patient_name = p1.text_input(
-        "Nombre del paciente", value="Paciente de prueba", max_chars=80,
-        help="Escribe solo un nombre ficticio o código de demostración."
-    )
-    patient_run = p2.text_input(
-        "RUN", value="", placeholder="Código ficticio (opcional)", max_chars=24,
-        help="No ingreses el RUN real de una persona en la versión pública."
-    )
+    patient_name = p1.text_input("Nombre del paciente")
+    patient_run = p2.text_input("RUN", placeholder="12.345.678-9")
     test_date = p3.date_input("Fecha", value=date.today())
     evaluador = st.text_input(
-        "Evaluado por", value="Profesional de prueba", max_chars=80,
-        help="Utiliza un nombre ficticio en esta versión pública."
+        "Evaluado por", placeholder="Nombre del profesional que evaluó al paciente"
     )
     diagnostico = st.text_input(
-        "Impresión Diagnóstica (Opcional)", value="", max_chars=240,
-        placeholder="Descripción ficticia para la demostración"
+        "Impresión Diagnóstica (Opcional)",
+        placeholder="Ej: Limitación funcional leve por probable tendinopatía..."
     )
     observaciones = st.text_area(
-        "Observaciones Clínicas", value="", max_chars=1500,
-        placeholder="Escribe aquí las observaciones de prueba"
+        "Observaciones Clínicas",
+        placeholder="Ej: Paciente refiere dolor en los últimos 15° de flexión. Se observan compensaciones musculares..."
     )
-    st.caption(f"Identificador ficticio de sesión: **{test_code}**")
 
     if st.button("Guardar temporalmente"):
         saved_results = [
@@ -1567,7 +1548,7 @@ if st.session_state.results:
             for r in results
         ]
         st.session_state.sessions.append({
-            "patient": patient_name.strip() or test_code,
+            "patient": patient_name.strip() or "Sin nombre",
             "run": patient_run.strip() or "-",
             "date": str(test_date),
             "evaluador": evaluador.strip() or "-",
@@ -1579,7 +1560,7 @@ if st.session_state.results:
         st.success("Evaluación guardada temporalmente en esta sesión.")
 
 if st.session_state.sessions:
-    st.subheader("Resultados temporales (usa el botón de eliminación al finalizar)")
+    st.subheader("Historial de sesiones")
     sessions_df = sessions_to_dataframe(st.session_state.sessions)
     st.dataframe(sessions_df, use_container_width=True)
 
@@ -1587,7 +1568,7 @@ if st.session_state.sessions:
     with col_pdf:
         if st.button("Generar informe (PDF)"):
             pdf_bytes = build_pdf_report(st.session_state.sessions)
-            safe_filename = "valumov_prueba"
+            safe_filename = "valumov_evaluacion"
             st.download_button("Descargar informe (PDF)", data=pdf_bytes, file_name=f"informe_{safe_filename}.pdf", mime="application/pdf")
     with col_xlsx:
         excel_buffer = io.BytesIO()
