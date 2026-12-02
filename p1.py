@@ -943,6 +943,15 @@ def build_pdf_report(sessions):
             pdf.ln()
         pdf.ln(4)
 
+        # Campos restaurados: solo valores ficticios en el prototipo público.
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(0, 6, "Impresion diagnostica (demo):", ln=True)
+        pdf.set_font("Helvetica", "", 9)
+        pdf.multi_cell(0, 5, s.get("diagnostico", "No aplica"))
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(0, 6, "Observaciones (demo):", ln=True)
+        pdf.set_font("Helvetica", "", 9)
+        pdf.multi_cell(0, 5, s.get("observaciones", ""))
         pdf.ln(6)
 
     out = pdf.output(dest="S")
@@ -952,19 +961,22 @@ def build_pdf_report(sessions):
 
 
 def sessions_to_dataframe(sessions):
+    """Historial de pruebas sin identificadores personales reales."""
     rows = []
     for s in sessions:
         for r in s["results"]:
             rows.append({
-                "Código de prueba": s["patient"],
+                "Código de sesión": s["patient"],
+                "RUN": s.get("run", "-"),
                 "Fecha": s["date"],
-                
+                "Evaluado por": s.get("evaluador", "-"),
                 "Movimiento": r["title"],
                 "Lado": r["side"],
                 "Máximo (°)": r["max"],
                 "Rango AAOS (°)": f"{r['norm_min']} - {r['norm_max']}",
                 "Velocidad (°/s)": r.get("vel_p95"),
-                
+                "Impresión Diagnóstica": s.get("diagnostico", ""),
+                "Observaciones Clínicas": s.get("observaciones", ""),
             })
     return pd.DataFrame(rows)
 
@@ -1518,29 +1530,61 @@ if st.session_state.results:
         elif r["max"] is None:
             st.warning(f"{r['title']} ({r['side']}): no se detectó movimiento en esa dirección.")
 
-    st.header("5. Registro de prueba (sin datos personales)")
-    st.caption("Usa únicamente códigos ficticios, sin nombres, RUN ni información de salud.")
-    p1, p2 = st.columns(2)
-    # Código automático para impedir ingresar nombres o RUN en un campo libre.
+    st.header("5. Registro de sesión y Observaciones")
+    st.caption(
+        "Formulario de demostración. En esta versión pública, los datos de pacientes "
+        "deben ser ficticios; no ingreses información clínica real."
+    )
+
+    # Reponemos la estructura original del registro, sin habilitar datos personales
+    # sensibles en Streamlit Community Cloud.
     if "valumov_test_code" not in st.session_state:
         import secrets
         st.session_state.valumov_test_code = "DEMO-" + secrets.token_hex(4).upper()
     test_code = st.session_state.valumov_test_code
-    p1.text_input("Código automático de prueba", value=test_code, disabled=True)
-    test_date = p2.date_input("Fecha", value=date.today())
-    # Campos de identificación real deliberadamente desactivados para despliegues públicos.
-    patient_name = test_code.strip() or "DEMO"
 
-    if st.button("Guardar resultados de prueba en esta sesión"):
-        saved_results = [{k: v for k, v in r.items() if k not in ("series", "color_hex", "shade", "view")} for r in results]
+    p1, p2, p3 = st.columns(3)
+    p1.text_input(
+        "Nombre del paciente", value="Paciente de prueba", disabled=True,
+        help="El ingreso de nombres reales se reserva para un despliegue clínico autorizado."
+    )
+    p2.text_input(
+        "RUN", value="No registrar", disabled=True,
+        help="No se solicitan números de identidad en la versión pública."
+    )
+    test_date = p3.date_input("Fecha", value=date.today())
+    st.text_input(
+        "Evaluado por", value="Profesional de prueba", disabled=True,
+        help="Se utiliza una identificación ficticia para la demostración."
+    )
+    st.text_input(
+        "Impresión Diagnóstica (Opcional)",
+        value="No aplica: demostración técnica", disabled=True,
+        help="Los diagnósticos reales no deben procesarse en Community Cloud."
+    )
+    st.text_area(
+        "Observaciones Clínicas", value="Evaluación de prueba con datos simulados.",
+        disabled=True,
+        help="Las notas clínicas de pacientes reales requieren un despliegue autorizado."
+    )
+    st.caption(f"Identificador ficticio de sesión: **{test_code}**")
+
+    if st.button("Guardar temporalmente"):
+        saved_results = [
+            {k: v for k, v in r.items() if k not in ("series", "color_hex", "shade", "view")}
+            for r in results
+        ]
         st.session_state.sessions.append({
-            "patient": patient_name,
+            "patient": test_code,
+            "run": "-",
             "date": str(test_date),
-            "evaluador": "Prueba académica",
+            "evaluador": "Profesional de prueba",
+            "diagnostico": "No aplica: demostración técnica",
+            "observaciones": "Evaluación de prueba con datos simulados.",
             "results": saved_results,
             "chart_png": chart_png,
         })
-        st.success("Guardado en la sesión actual.")
+        st.success("Evaluación de demostración guardada en esta sesión.")
 
 if st.session_state.sessions:
     st.subheader("Resultados temporales (usa el botón de eliminación al finalizar)")
