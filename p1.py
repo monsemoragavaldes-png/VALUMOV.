@@ -148,7 +148,7 @@ OUTPUT_CRF = "26"         # 18 = casi sin pérdida, 23 = calidad media, 28 = baj
 OUTPUT_PRESET = "veryfast"  # "ultrafast" procesa más rápido pero con peor compresión
 
 # --- Límites recomendados para Streamlit Community Cloud ---
-MAX_VIDEO_MB = 60
+MAX_VIDEO_MB = 100
 MAX_DURATION_SEC = 45
 
 # --- Modo automático (detección de vista y dirección) ---
