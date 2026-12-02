@@ -150,8 +150,8 @@ OUTPUT_PRESET = "veryfast"  # "ultrafast" procesa más rápido pero con peor com
 # --- Límites recomendados para Streamlit Community Cloud ---
 MAX_VIDEO_MB = 100
 MAX_DURATION_SEC = 45
-MAX_BATCH_FILES = 10      # carga controlada por lote, no límite de la evaluación completa
-MAX_BATCH_TOTAL_MB = 150  # tamaño máximo acumulado de archivos por lote
+MAX_BATCH_FILES = 3       # cantidad de videos por lote
+MAX_BATCH_TOTAL_MB = 120  # controlar carga acumulada de video
 
 # --- Modo automático (detección de vista y dirección) ---
 VIEW_FRONTAL_MIN = 0.60   # ancho de hombros / largo de tronco: >= esto => vista frontal
@@ -1047,7 +1047,7 @@ if not allowed_demo:
 
 st.caption("Análisis cinemático, goniometría 2D y velocidad angular. Varios movimientos en un solo video.")
 
-for key, default in [("sessions", []), ("results", []), ("editor_version", 0), ("protocol_df", None), ("file_id", None), ("batch_uploader_version", 0), ("cumulative_results", [])]:
+for key, default in [("sessions", []), ("results", []), ("editor_version", 0), ("protocol_df", None), ("file_id", None)]:
     if key not in st.session_state:
         st.session_state[key] = default
 
@@ -1181,15 +1181,9 @@ def store_batch_results(results, video_paths):
             pass
         st.session_state.pop("processed_video_path", None)
 
-    # Se acumulan solo métricas y series angulares de los lotes anteriores,
-    # nunca los videos; así un lote nuevo no borra los resultados previos.
-    st.session_state.cumulative_results.extend(results)
-    st.session_state.results = list(st.session_state.cumulative_results)
+    st.session_state.results = results
     st.session_state.processed_video_paths = video_paths
-    st.success(
-        f"✅ Lote completado: {len(video_paths)} video(s). "
-        f"Evaluación acumulada: {len(st.session_state.cumulative_results)} movimiento(s)."
-    )
+    st.success(f"✅ Procesamiento completado: {len(video_paths)} video(s).")
 
 
 # ======================================================================
@@ -1357,63 +1351,12 @@ if mode == MODE_AUTO:
 # ======================================================================
 else:
 
-    st.caption(
-        "Puedes evaluar tantos videos como necesites en varios lotes. "
-        f"Por estabilidad: máximo {MAX_BATCH_FILES} archivos y {MAX_BATCH_TOTAL_MB} MB "
-        "por lote; los resultados de todos los lotes se acumulan en la tabla."
-    )
-    if st.session_state.cumulative_results:
-        st.success(
-            f"Evaluación en curso: {len(st.session_state.cumulative_results)} "
-            "movimiento(s) acumulado(s)."
-        )
-        cnext, creset = st.columns(2)
-        if cnext.button("Cargar siguiente lote", key="next_valumov_batch"):
-            # Libera referencias a videos anteriores, sin borrar medidas.
-            for key in list(st.session_state.keys()):
-                if key.startswith("segment_file_"):
-                    info = st.session_state.pop(key, None)
-                    path = info.get("path") if isinstance(info, dict) else None
-                    if path and os.path.isfile(path):
-                        try:
-                            os.remove(path)
-                        except OSError:
-                            pass
-            for path in st.session_state.get("processed_video_paths", []):
-                if path and os.path.isfile(path):
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
-            st.session_state.pop("processed_video_paths", None)
-            st.session_state.batch_uploader_version += 1
-            st.rerun()
-        if creset.button("Nueva evaluación (borrar resultados acumulados)", key="reset_valumov_batch"):
-            st.session_state.cumulative_results = []
-            st.session_state.results = []
-            for key in list(st.session_state.keys()):
-                if key.startswith("segment_file_"):
-                    info = st.session_state.pop(key, None)
-                    path = info.get("path") if isinstance(info, dict) else None
-                    if path and os.path.isfile(path):
-                        try:
-                            os.remove(path)
-                        except OSError:
-                            pass
-            for path in st.session_state.get("processed_video_paths", []):
-                if path and os.path.isfile(path):
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
-            st.session_state.pop("processed_video_paths", None)
-            st.session_state.batch_uploader_version += 1
-            st.rerun()
+    st.caption("Si vas a probar muchos videos, hazlo por lotes y guarda la tabla de resultados antes de cargar otros.")
     uploaded_files = st.file_uploader(
         "Sube los videos de la evaluación",
         type=["mp4", "mov", "avi"],
         accept_multiple_files=True,
-        key=f"segments_multi_uploader_{st.session_state.batch_uploader_version}",
+        key="segments_multi_uploader",
     )
 
     if uploaded_files:
@@ -1421,9 +1364,9 @@ else:
         st.caption(f"Videos cargados: {len(uploaded_files)} · Tamaño total: {batch_mb:.1f} MB")
         if len(uploaded_files) > MAX_BATCH_FILES or batch_mb > MAX_BATCH_TOTAL_MB:
             st.error(
-                f"Por lote puedes cargar hasta {MAX_BATCH_FILES} videos "
-                f"y {MAX_BATCH_TOTAL_MB} MB en total. "
-                "Para evaluar más videos, procesa este lote y usa «Cargar siguiente lote». "
+                f"Para mantener estable el procesamiento, carga hasta {MAX_BATCH_FILES} videos "
+                f"y un máximo conjunto de {MAX_BATCH_TOTAL_MB} MB por lote. "
+                "Puedes guardar los resultados y analizar otro lote después. "
                 "Cada video individual puede ocupar hasta 100 MB."
             )
             st.stop()
@@ -1575,7 +1518,7 @@ else:
 
                     # Guardar nombre del archivo de origen para identificarlo en resultados.
                     for r in one_result:
-                        r["source_video"] = f"Video {len(st.session_state.cumulative_results) + len(all_results) + 1}"
+                        r["source_video"] = f"Video {idx + 1}"
                     all_results.extend(one_result)
 
                     progress.progress((idx + 1) / len(configs))
@@ -1728,3 +1671,4 @@ if st.session_state.sessions:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="download_valumov_patient_excel",
         )
+
