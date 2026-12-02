@@ -994,22 +994,18 @@ st.info(
     "registros codificados, evitar incorporar información personal innecesaria "
     "y eliminar los archivos temporales al finalizar cada evaluación."
 )
-with st.expander("Información sobre privacidad y uso de VALUMOV"):
+with st.expander("Privacidad y protección de datos"):
     st.markdown(
-        "**Finalidad:** apoyo al análisis y seguimiento del rango de movimiento articular.\n\n"
-        "**Procesamiento:** los videos se transfieren al servidor para generar "
-        "estimaciones angulares, gráficos y registros temporales.\n\n"
-        "**Confidencialidad:** utiliza videos de demostración no identificables "
-        "y códigos ficticios; evita nombres, RUN, diagnósticos y datos de salud.\n\n"
-        "**Gestión de archivos:** el botón «Eliminar datos de esta sesión» intenta "
-        "borrar los archivos temporales generados por VALUMOV, pero no garantiza "
-        "la eliminación de registros o copias gestionados por el proveedor.\n\n"
-        "**Uso en Streamlit Community Cloud:** no cargues videos de pacientes reales "
-        "ni información personal sensible en esta versión pública.\n\n"
-        "**Aplicación clínica:** el uso de registros reales requiere un entorno "
-        "institucional autorizado, controles de acceso y resguardos legales y éticos.\n\n"
-        "**Importante:** VALUMOV complementa, pero no sustituye, el criterio "
-        "clínico de los profesionales de kinesiología."
+        "VALUMOV promueve el uso responsable de la información durante la "
+        "evaluación y seguimiento del rango de movimiento articular.\n\n"
+        "Los registros utilizados deben contar con las autorizaciones "
+        "correspondientes, resguardando la confidencialidad y privacidad "
+        "de las personas evaluadas.\n\n"
+        "Se recomienda utilizar información codificada, evitar el ingreso "
+        "de datos personales innecesarios y eliminar los archivos temporales "
+        "al finalizar cada sesión.\n\n"
+        "VALUMOV es una herramienta complementaria de apoyo a la evaluación "
+        "kinésica y no reemplaza el criterio clínico del profesional."
     )
 st.button("🗑️ Eliminar datos de esta sesión", on_click=_clear_session_data, key="valumov_clear")
 allowed_demo = st.checkbox(
