@@ -881,6 +881,11 @@ def fmt_angle(v):
     return "N/D" if v is None else f"{v:.1f}°"
 
 
+def pdf_safe(value):
+    """Reemplaza caracteres no compatibles con las fuentes básicas de FPDF."""
+    return str(value).encode("latin-1", errors="replace").decode("latin-1")
+
+
 def build_pdf_report(sessions):
     last = sessions[-1]
     pdf = FPDF()
@@ -897,7 +902,7 @@ def build_pdf_report(sessions):
 
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(90, 100, 105)
-    pdf.multi_cell(0, 6, f"Prueba: {last['patient']}   |   Generado: {date.today().isoformat()}")
+    pdf.multi_cell(0, 6, pdf_safe(f"Prueba: {last['patient']} | RUN demo: {last.get('run', '-')} | Generado: {date.today().isoformat()}"))
     pdf.ln(4)
 
     widths = [70, 25, 30, 35, 30]
@@ -909,7 +914,7 @@ def build_pdf_report(sessions):
         pdf.cell(0, 9, f"Evaluación - {s['date']}  ({len(s['results'])} movimientos)", ln=True)
         pdf.set_font("Helvetica", "", 10)
         pdf.set_text_color(90, 100, 105)
-        pdf.cell(0, 6, f"Evaluado por: {s.get('evaluador', '-')}", ln=True)
+        pdf.cell(0, 6, pdf_safe(f"Evaluado por: {s.get('evaluador', '-')}"), ln=True)
         pdf.set_text_color(28, 43, 48)
 
         with _private_temp_file(".png") as tmp_img:
@@ -947,11 +952,11 @@ def build_pdf_report(sessions):
         pdf.set_font("Helvetica", "B", 9)
         pdf.cell(0, 6, "Impresion diagnostica (demo):", ln=True)
         pdf.set_font("Helvetica", "", 9)
-        pdf.multi_cell(0, 5, s.get("diagnostico", "No aplica"))
+        pdf.multi_cell(0, 5, pdf_safe(s.get("diagnostico", "") or "No aplica"))
         pdf.set_font("Helvetica", "B", 9)
         pdf.cell(0, 6, "Observaciones (demo):", ln=True)
         pdf.set_font("Helvetica", "", 9)
-        pdf.multi_cell(0, 5, s.get("observaciones", ""))
+        pdf.multi_cell(0, 5, pdf_safe(s.get("observaciones", "")))
         pdf.ln(6)
 
     out = pdf.output(dest="S")
@@ -966,7 +971,7 @@ def sessions_to_dataframe(sessions):
     for s in sessions:
         for r in s["results"]:
             rows.append({
-                "Código de sesión": s["patient"],
+                "Nombre o código de prueba": s["patient"],
                 "RUN": s.get("run", "-"),
                 "Fecha": s["date"],
                 "Evaluado por": s.get("evaluador", "-"),
@@ -1523,40 +1528,36 @@ if st.session_state.results:
 
     st.header("5. Registro de sesión y Observaciones")
     st.caption(
-        "Formulario de demostración. En esta versión pública, los datos de pacientes "
-        "deben ser ficticios; no ingreses información clínica real."
+        "Completa los datos de la evaluación para incorporarlos al historial y a los informes. "
+        "En esta versión pública, utiliza solamente información ficticia o de demostración."
     )
 
-    # Reponemos la estructura original del registro, sin habilitar datos personales
-    # sensibles en Streamlit Community Cloud.
     if "valumov_test_code" not in st.session_state:
         import secrets
         st.session_state.valumov_test_code = "DEMO-" + secrets.token_hex(4).upper()
     test_code = st.session_state.valumov_test_code
 
     p1, p2, p3 = st.columns(3)
-    p1.text_input(
-        "Nombre del paciente", value="Paciente de prueba", disabled=True,
-        help="El ingreso de nombres reales se reserva para un despliegue clínico autorizado."
+    patient_name = p1.text_input(
+        "Nombre del paciente", value="Paciente de prueba", max_chars=80,
+        help="Escribe solo un nombre ficticio o código de demostración."
     )
-    p2.text_input(
-        "RUN", value="No registrar", disabled=True,
-        help="No se solicitan números de identidad en la versión pública."
+    patient_run = p2.text_input(
+        "RUN", value="", placeholder="Código ficticio (opcional)", max_chars=24,
+        help="No ingreses el RUN real de una persona en la versión pública."
     )
     test_date = p3.date_input("Fecha", value=date.today())
-    st.text_input(
-        "Evaluado por", value="Profesional de prueba", disabled=True,
-        help="Se utiliza una identificación ficticia para la demostración."
+    evaluador = st.text_input(
+        "Evaluado por", value="Profesional de prueba", max_chars=80,
+        help="Utiliza un nombre ficticio en esta versión pública."
     )
-    st.text_input(
-        "Impresión Diagnóstica (Opcional)",
-        value="No aplica: demostración técnica", disabled=True,
-        help="Los diagnósticos reales no deben procesarse en Community Cloud."
+    diagnostico = st.text_input(
+        "Impresión Diagnóstica (Opcional)", value="", max_chars=240,
+        placeholder="Descripción ficticia para la demostración"
     )
-    st.text_area(
-        "Observaciones Clínicas", value="Evaluación de prueba con datos simulados.",
-        disabled=True,
-        help="Las notas clínicas de pacientes reales requieren un despliegue autorizado."
+    observaciones = st.text_area(
+        "Observaciones Clínicas", value="", max_chars=1500,
+        placeholder="Escribe aquí las observaciones de prueba"
     )
     st.caption(f"Identificador ficticio de sesión: **{test_code}**")
 
@@ -1566,16 +1567,16 @@ if st.session_state.results:
             for r in results
         ]
         st.session_state.sessions.append({
-            "patient": test_code,
-            "run": "-",
+            "patient": patient_name.strip() or test_code,
+            "run": patient_run.strip() or "-",
             "date": str(test_date),
-            "evaluador": "Profesional de prueba",
-            "diagnostico": "No aplica: demostración técnica",
-            "observaciones": "Evaluación de prueba con datos simulados.",
+            "evaluador": evaluador.strip() or "-",
+            "diagnostico": diagnostico.strip(),
+            "observaciones": observaciones.strip(),
             "results": saved_results,
             "chart_png": chart_png,
         })
-        st.success("Evaluación de demostración guardada en esta sesión.")
+        st.success("Evaluación guardada temporalmente en esta sesión.")
 
 if st.session_state.sessions:
     st.subheader("Resultados temporales (usa el botón de eliminación al finalizar)")
