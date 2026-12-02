@@ -150,6 +150,8 @@ OUTPUT_PRESET = "veryfast"  # "ultrafast" procesa más rápido pero con peor com
 # --- Límites recomendados para Streamlit Community Cloud ---
 MAX_VIDEO_MB = 100
 MAX_DURATION_SEC = 45
+MAX_BATCH_FILES = 10      # carga controlada por lote, no límite de la evaluación completa
+MAX_BATCH_TOTAL_MB = 150  # tamaño máximo acumulado de archivos por lote
 
 # --- Modo automático (detección de vista y dirección) ---
 VIEW_FRONTAL_MIN = 0.60   # ancho de hombros / largo de tronco: >= esto => vista frontal
@@ -1045,7 +1047,7 @@ if not allowed_demo:
 
 st.caption("Análisis cinemático, goniometría 2D y velocidad angular. Varios movimientos en un solo video.")
 
-for key, default in [("sessions", []), ("results", []), ("editor_version", 0), ("protocol_df", None), ("file_id", None)]:
+for key, default in [("sessions", []), ("results", []), ("editor_version", 0), ("protocol_df", None), ("file_id", None), ("batch_uploader_version", 0), ("cumulative_results", [])]:
     if key not in st.session_state:
         st.session_state[key] = default
 
@@ -1110,7 +1112,12 @@ def _save_uploaded_temp(uploaded, suffix=".mp4"):
     ext = os.path.splitext(uploaded.name)[1].lower() or suffix
     uploaded.seek(0)
     with _private_temp_file(ext) as tmp:
-        tmp.write(uploaded.read())
+        # Escritura por bloques: evita crear una segunda copia completa en RAM.
+        while True:
+            block = uploaded.read(1024 * 1024)
+            if not block:
+                break
+            tmp.write(block)
         path = tmp.name
 
     cap = cv2.VideoCapture(path)
@@ -1174,9 +1181,15 @@ def store_batch_results(results, video_paths):
             pass
         st.session_state.pop("processed_video_path", None)
 
-    st.session_state.results = results
+    # Se acumulan solo métricas y series angulares de los lotes anteriores,
+    # nunca los videos; así un lote nuevo no borra los resultados previos.
+    st.session_state.cumulative_results.extend(results)
+    st.session_state.results = list(st.session_state.cumulative_results)
     st.session_state.processed_video_paths = video_paths
-    st.success(f"✅ Procesamiento completado: {len(video_paths)} video(s).")
+    st.success(
+        f"✅ Lote completado: {len(video_paths)} video(s). "
+        f"Evaluación acumulada: {len(st.session_state.cumulative_results)} movimiento(s)."
+    )
 
 
 # ======================================================================
@@ -1227,7 +1240,11 @@ if mode == MODE_AUTO:
             uploaded_file.seek(0)
             ext = os.path.splitext(uploaded_file.name)[1].lower() or ".mp4"
             with _private_temp_file(ext) as tmp:
-                tmp.write(uploaded_file.read())
+                while True:
+                    block = uploaded_file.read(1024 * 1024)
+                    if not block:
+                        break
+                    tmp.write(block)
                 st.session_state.tmp_path = tmp.name
 
             cap_temp = cv2.VideoCapture(st.session_state.tmp_path)
@@ -1340,15 +1357,88 @@ if mode == MODE_AUTO:
 # ======================================================================
 else:
 
+    st.caption(
+        "Puedes evaluar tantos videos como necesites en varios lotes. "
+        f"Por estabilidad: máximo {MAX_BATCH_FILES} archivos y {MAX_BATCH_TOTAL_MB} MB "
+        "por lote; los resultados de todos los lotes se acumulan en la tabla."
+    )
+    if st.session_state.cumulative_results:
+        st.success(
+            f"Evaluación en curso: {len(st.session_state.cumulative_results)} "
+            "movimiento(s) acumulado(s)."
+        )
+        cnext, creset = st.columns(2)
+        if cnext.button("Cargar siguiente lote", key="next_valumov_batch"):
+            # Libera referencias a videos anteriores, sin borrar medidas.
+            for key in list(st.session_state.keys()):
+                if key.startswith("segment_file_"):
+                    info = st.session_state.pop(key, None)
+                    path = info.get("path") if isinstance(info, dict) else None
+                    if path and os.path.isfile(path):
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
+            for path in st.session_state.get("processed_video_paths", []):
+                if path and os.path.isfile(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+            st.session_state.pop("processed_video_paths", None)
+            st.session_state.batch_uploader_version += 1
+            st.rerun()
+        if creset.button("Nueva evaluación (borrar resultados acumulados)", key="reset_valumov_batch"):
+            st.session_state.cumulative_results = []
+            st.session_state.results = []
+            for key in list(st.session_state.keys()):
+                if key.startswith("segment_file_"):
+                    info = st.session_state.pop(key, None)
+                    path = info.get("path") if isinstance(info, dict) else None
+                    if path and os.path.isfile(path):
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
+            for path in st.session_state.get("processed_video_paths", []):
+                if path and os.path.isfile(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+            st.session_state.pop("processed_video_paths", None)
+            st.session_state.batch_uploader_version += 1
+            st.rerun()
     uploaded_files = st.file_uploader(
         "Sube los videos de la evaluación",
         type=["mp4", "mov", "avi"],
         accept_multiple_files=True,
-        key="segments_multi_uploader",
+        key=f"segments_multi_uploader_{st.session_state.batch_uploader_version}",
     )
 
     if uploaded_files:
-        st.caption(f"Videos cargados: {len(uploaded_files)}")
+        batch_mb = sum(f.size for f in uploaded_files) / (1024 * 1024)
+        st.caption(f"Videos cargados: {len(uploaded_files)} · Tamaño total: {batch_mb:.1f} MB")
+        if len(uploaded_files) > MAX_BATCH_FILES or batch_mb > MAX_BATCH_TOTAL_MB:
+            st.error(
+                f"Por lote puedes cargar hasta {MAX_BATCH_FILES} videos "
+                f"y {MAX_BATCH_TOTAL_MB} MB en total. "
+                "Para evaluar más videos, procesa este lote y usa «Cargar siguiente lote». "
+                "Cada video individual puede ocupar hasta 100 MB."
+            )
+            st.stop()
+        # Limpia archivos temporales que ya no estén incluidos en la selección actual.
+        current_keys = {f"segment_file_{i}_{uf.name}_{uf.size}"
+                        for i, uf in enumerate(uploaded_files)}
+        for old_key in list(st.session_state.keys()):
+            if old_key.startswith("segment_file_") and old_key not in current_keys:
+                old_info = st.session_state.pop(old_key, None)
+                old_path = old_info.get("path") if isinstance(old_info, dict) else None
+                if old_path and os.path.isfile(old_path):
+                    try:
+                        os.remove(old_path)
+                    except OSError:
+                        pass
         configs = []
         config_errors = []
 
@@ -1485,7 +1575,7 @@ else:
 
                     # Guardar nombre del archivo de origen para identificarlo en resultados.
                     for r in one_result:
-                        r["source_video"] = f"Video {idx + 1}"
+                        r["source_video"] = f"Video {len(st.session_state.cumulative_results) + len(all_results) + 1}"
                     all_results.extend(one_result)
 
                     progress.progress((idx + 1) / len(configs))
@@ -1520,8 +1610,8 @@ if st.session_state.results:
 
     st.header("3. Evolución temporal por movimiento")
     fig = make_protocol_chart(results)
-    st.pyplot(fig)
     chart_png = fig_to_png_bytes(fig)
+    st.image(chart_png, width="stretch")
 
     st.header("4. Resultados técnicos de prueba")
     results_df = pd.DataFrame([{
@@ -1532,7 +1622,7 @@ if st.session_state.results:
         "Rango AAOS": f"{r['norm_min']}° - {r['norm_max']}°",
         "Velocidad": fmt_vel(r["vel_p95"]),
     } for r in results])
-    st.dataframe(results_df, use_container_width=True, hide_index=True)
+    st.dataframe(results_df, width="stretch", hide_index=True)
 
     for r in results:
         pct = 100 * r["valid"] / r["sampled"] if r["sampled"] else 0
@@ -1606,7 +1696,7 @@ if st.session_state.sessions:
     )
     patient_sessions = groups[selected_patient]
     patient_df = sessions_to_dataframe(patient_sessions)
-    st.dataframe(patient_df, use_container_width=True, hide_index=True)
+    st.dataframe(patient_df, width="stretch", hide_index=True)
     st.caption(
         f"Se incluirán únicamente las {len(patient_sessions)} evaluación(es) "
         "del paciente seleccionado."
